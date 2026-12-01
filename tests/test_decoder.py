@@ -64,7 +64,7 @@ def test_released_cs13_matches_unmodified_upstream(monkeypatch):
                      ROOT / "weights/cascade_d13/CS13/final_ema.pt", surface_geometry(13), reference_surface(13, 0.006))
 
 
-@pytest.mark.parametrize("variant,noise", [("C6", "uniform"), ("C14p", "depspam_fm")])
+@pytest.mark.parametrize("variant,noise", [("C6", "uniform"), ("C14", "uniform"), ("C6p", "depspam_fm"), ("C14p", "depspam_fm")])
 def test_released_bb_matches_unmodified_upstream(monkeypatch, relay_reference, variant, noise):
     _match_reference(monkeypatch, "training/bb/ising_compare/bb/cascade_net.py",
                      ROOT / f"weights/cascade_bb72/{variant}.pt", bb72_geometry(relay_reference),
