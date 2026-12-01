@@ -1,1 +1,1 @@
-../../../training/bb/ising_compare/bb/code.py
+../../training/bb/ising_compare/bb/code.py

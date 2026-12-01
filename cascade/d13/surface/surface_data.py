@@ -21,7 +21,12 @@ import time
 
 import numpy as np
 
-from surface import surface_layout as sl
+if __package__ == "cascade_decoder":
+    from cascade_decoder import _surface_layout as sl
+    from cascade_decoder import _surface_optim as optim
+else:
+    from surface import cascade_optim as optim
+    from surface import surface_layout as sl
 
 SEED_BASE = 2 ** 56
 BASE_P = sl.P0
@@ -90,12 +95,12 @@ _PM = {}
 
 def _pm_chunk(args):
     d, p, det, correlated = args
-    sl.release_root()
-    from convlines import circuits
+    from pymatching import Matching
     key = (d, p, correlated)
     if key not in _PM:
-        _PM[key] = circuits.matcher(d, correlated, sl.circuit_at(d, p))
-    return circuits.pm_decode(_PM[key], det, correlated)
+        dem = sl.circuit_at(d, p).detector_error_model(decompose_errors=True, approximate_disjoint_errors=True)
+        _PM[key] = Matching.from_detector_error_model(dem, enable_correlations=correlated)
+    return _PM[key].decode_batch(det, enable_correlations=correlated)[:, 0]
 
 
 def pm_predict(d, p, det, correlated=True, procs=1, chunk=2000):
@@ -112,11 +117,10 @@ def pm_predict(d, p, det, correlated=True, procs=1, chunk=2000):
 
 def _stream_worker(d, run, rank, sched, chunk, c0, step, q):
     """Chunks c0, c0 + step, ...: `chunk` shots each at p = sched(c) (bit-packed, Stim's little-endian order)."""
-    from surface.cascade_optim import p_schedule
     c = c0
     while True:
         t = time.time()
-        p = p_schedule(c, *sched) if sched[0] else sched[2]
+        p = optim.p_schedule(c, *sched) if sched[0] else sched[2]
         det, obs = sl.circuit_at(d, p).compile_detector_sampler(seed=train_seed(d, run, rank, c)).sample(
             chunk, separate_observables=True, bit_packed=True)
         q.put((c, p, det, obs, time.time() - t))
@@ -125,7 +129,7 @@ def _stream_worker(d, run, rank, sched, chunk, c0, step, q):
 
 class StimStream:
     """Training shots from `workers` spawned processes; chunk c (one optimizer step's shots on this rank) is sampled
-    at p_schedule(c, *sched) from train_seed(d, run, rank, c), so the stream does not depend on the number of workers
+    at optim.p_schedule(c, *sched) from train_seed(d, run, rank, c), so the stream does not depend on the number of workers
     and a resumed run continues it exactly. sched = (steps, p1, p2, f1, f2); steps 0 = p2 throughout."""
 
     def __init__(self, d, run, rank, sched, chunk, workers, start=0, depth=4):

@@ -1,1 +1,1 @@
-../../../../training/bb/qldpc_neural/qnd/bb.py
+../../../training/bb/qldpc_neural/qnd/bb.py

@@ -1,1 +1,1 @@
-../../../training/bb/ising_compare/bb/cascade_data.py
+../../training/bb/ising_compare/bb/cascade_data.py

@@ -19,8 +19,12 @@ from functools import lru_cache
 
 import numpy as np
 
-from qnd import bb as qbb
-from qnd import circuits
+if __package__ == "cascade_decoder":
+    from cascade_decoder._qnd import bb as qbb
+    from cascade_decoder._qnd import circuits
+else:
+    from qnd import bb as qbb
+    from qnd import circuits
 
 PARAMS = qbb.PARAMS                                    # code -> (l, m, a, b); A = x^a1 + y^a2 + y^a3, B = y^b1 + x^b2 + x^b3
 ROUNDS = {"bb72": 6, "bb144": 12}
@@ -36,6 +40,9 @@ def load_circuit(code, p):
     """The X-memory circuit at p: Relay-BP's pinned file when p is on its grid (qnd.circuits.load, unchanged);
     otherwise (Cascade's 0.55 %) bb.cascade_data.circuit_at: the pinned 0.3 %
     file with every noise argument set to p, the construction that reproduces every pinned file exactly."""
+    if __package__ == "cascade_decoder":
+        from cascade_decoder import _bb_data
+        return _bb_data.circuit_at(code, p)
     if os.path.basename(circuits.relay_path(code, "X", p)) in circuits._manifest():
         return circuits.load(code, "X", p)
     from bb.cascade_data import circuit_at
@@ -53,13 +60,13 @@ class Layout:
     """Detector layout, logicals and stabilisers of one circuit (any p: the layout does not depend on p; off the
     pinned grid the circuit is load_circuit's)."""
 
-    def __init__(self, code, p=0.003):
+    def __init__(self, code, p=0.003, circuit=None):
         self.code, self.p = code, p
         self.l, self.m = torus(code)
         self.n2 = n2 = self.l * self.m
         self.R = ROUNDS[code]
         self.T = self.R + 1
-        c = load_circuit(code, p)
+        c = load_circuit(code, p) if circuit is None else circuit
         self.circuit = c
         meas, dets, obs = [], [], {}
         for inst in c.flattened():

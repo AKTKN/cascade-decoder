@@ -35,6 +35,15 @@ from functools import lru_cache
 
 import numpy as np
 
+if __package__ == "cascade_decoder":
+    from cascade_decoder import _bb_noise as noise
+    from cascade_decoder import _bb_optim as optim
+    from cascade_decoder._qnd import circuits
+else:
+    from bb.cascade import noise
+    from bb import cascade_optim as optim
+    from qnd import circuits
+
 SEED_BASE = 2 ** 55
 NOISE = {"DEPOLARIZE1", "DEPOLARIZE2", "X_ERROR", "Y_ERROR", "Z_ERROR", "PAULI_CHANNEL_1", "PAULI_CHANNEL_2", "E",
          "ELSE_CORRELATED_ERROR", "HERALDED_ERASE", "HERALDED_PAULI_CHANNEL_1"}
@@ -77,15 +86,15 @@ def circuit_at(code, p, family="uniform"):
     if family != "uniform":
         if family not in FAMILY_SEED or code != "bb72":
             raise ValueError(f"no circuit family {family} for {code}")
-        from bb.cascade import noise                     # the noise-model fit's noise models (bb/cascade/noise.py)
         return noise.build(family, float(p), src=circuit_at(code, p))
-    from qnd import circuits
+    if __package__ == "cascade_decoder":
+        from cascade_decoder.references import read_bb_reference
+        return _rewrite(read_bb_reference(os.environ.get("CASCADE_BB_REFERENCE")), BASE_P, float(p))
     return _rewrite(circuits.load(code, "X", BASE_P), BASE_P, float(p))
 
 
 def check_circuit_at(code="bb72"):
     """circuit_at(p) == the pinned file for every p of the code in the circuit manifest. -> the p checked."""
-    from qnd import circuits
     n, k, d, r, _ = circuits.CODES[code]
     ok = []
     for name in circuits._manifest():
@@ -122,11 +131,10 @@ def eval_shots(code, p, chunks, n=10000, kind=0, procs=1, family="uniform"):
 
 def _stream_worker(code, run, rank, sched, chunk, c0, step, q, family="uniform"):
     """Chunks c0, c0 + step, ...: `chunk` shots each at p = sched(c) (bit-packed, Stim's little-endian order)."""
-    from bb.cascade_optim import p_schedule
     c = c0
     while True:
         t = time.time()
-        p = p_schedule(c, *sched) if sched[0] else sched[2]
+        p = optim.p_schedule(c, *sched) if sched[0] else sched[2]
         det, obs = circuit_at(code, p, family).compile_detector_sampler(seed=train_seed(run, rank, c, family)).sample(
             chunk, separate_observables=True, bit_packed=True)
         q.put((c, p, det, obs, time.time() - t))
@@ -135,7 +143,7 @@ def _stream_worker(code, run, rank, sched, chunk, c0, step, q, family="uniform")
 
 class StimStream:
     """Training shots from `workers` spawned processes; chunk c (one optimizer step's shots on this rank) is sampled
-    at p_schedule(c, *sched) from train_seed(run, rank, c), so the stream does not depend on the number of workers and
+    at optim.p_schedule(c, *sched) from train_seed(run, rank, c), so the stream does not depend on the number of workers and
     a resumed run continues it exactly. sched = (steps, p1, p2, f1, f2); steps 0 = p2 throughout."""
 
     def __init__(self, code, run, rank, sched, chunk, workers, start=0, depth=4, family="uniform"):
@@ -169,7 +177,6 @@ class StimStream:
 def dem_dense(code, p, family="uniform"):
     """The circuit's undecomposed detector error model at p, identical mechanisms merged (qnd.circuits.dem_matrices):
     -> (q (F,) float64, M (F, D + k) uint8: the detectors then observables each mechanism flips)."""
-    from qnd import circuits
     dem = circuit_at(code, p, family).detector_error_model(decompose_errors=False)
     H, L, q = circuits.dem_matrices(dem)
     M = np.concatenate([H.T.toarray(), L.T.toarray()], 1).astype(np.uint8)
@@ -201,10 +208,9 @@ class DemSampler:
 
     def next_unpacked(self, k):
         """-> (p, det (chunk, D) uint8, obs (chunk, k) uint8) on the device."""
-        from bb.cascade_optim import p_schedule
         t = self.torch
         c = self.c
-        p = p_schedule(c, *self.sched) if self.sched[0] else self.sched[2]
+        p = optim.p_schedule(c, *self.sched) if self.sched[0] else self.sched[2]
         q, M = self._dem(p)
         self.gen.manual_seed(train_seed(self.run, self.rank, c, self.family))
         e = (t.rand(self.chunk, len(q), generator=self.gen, device=self.dev) < q).to(t.float16)

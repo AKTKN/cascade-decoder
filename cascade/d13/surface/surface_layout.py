@@ -19,6 +19,7 @@ interacts (CX) with the ancillas of the plaquettes at the corners of its own cel
 cell (r, c) .. (r + 1, c + 1) of the plaquette grid whose present plaquettes are exactly those ancillas (unique,
 checked). OBSERVABLE_INCLUDE(0) lists d final data measurements; their (r, c) must form one line (checked)."""
 import hashlib
+from importlib.resources import files
 import os
 import sys
 from functools import lru_cache
@@ -43,6 +44,13 @@ def release_root():
 
 
 def pinned_circuit(d):
+    if __package__ == "cascade_decoder":
+        import stim
+        root = files("cascade_decoder").joinpath("resources")
+        path = root.joinpath(f"d{d}_legacy.stim")
+        if not path.is_file():
+            raise ValueError(f"no released surface circuit for distance {d}")
+        return stim.Circuit(path.read_text())
     release_root()
     from convlines import circuits
     return circuits.circuit(d)
@@ -86,16 +94,21 @@ class Layout:
 
     def __init__(self, d):
         self.d = d
-        release_root()
-        from convlines import circuits as rc
-        path = os.path.join(rc.WEIGHTS, f"grid_d{d}.npz")
-        self.grid_sha256 = hashlib.sha256(open(path, "rb").read()).hexdigest()
-        manifest = dict(reversed(line.split()) for line in open(os.path.join(rc.REPO, "weights", "MANIFEST.sha256"))
-                        if line.strip())
+        if __package__ == "cascade_decoder":
+            root = files("cascade_decoder").joinpath("resources")
+            path, manifest_path = root.joinpath(f"grid_d{d}.npz"), root.joinpath("MANIFEST.sha256")
+        else:
+            from pathlib import Path
+            release_root()
+            from convlines import circuits as rc
+            path = Path(rc.WEIGHTS, f"grid_d{d}.npz")
+            manifest_path = Path(rc.REPO, "weights", "MANIFEST.sha256")
+        self.grid_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+        manifest = dict(reversed(line.split()) for line in manifest_path.read_text().splitlines() if line.strip())
         if manifest.get(f"surface/grid_d{d}.npz") != self.grid_sha256:
             raise ValueError(f"{path}: not the grid of weights/MANIFEST.sha256")
-        g = np.load(path)
-        idx, is_x = g["idx"].astype(np.int64), g["is_x"].astype(np.int64)
+        with path.open("rb") as stream, np.load(stream) as g:
+            idx, is_x = g["idx"].astype(np.int64), g["is_x"].astype(np.int64)
         circ = pinned_circuit(d)
         self.circuit_sha256 = hashlib.sha256(str(circ).encode()).hexdigest()
         self.D = D = circ.num_detectors

@@ -24,9 +24,12 @@ import sys
 
 import stim
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.environ.get("QND_PATH", os.path.join(HERE, "..", "..", "..", "qldpc_neural")))
-from qnd import circuits  # noqa: E402
+if __package__ == "cascade_decoder":
+    from cascade_decoder._qnd import circuits
+else:
+    HERE = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, os.environ.get("QND_PATH", os.path.join(HERE, "..", "..", "..", "qldpc_neural")))
+    from qnd import circuits
 
 FACTORS = {
     "uniform": dict(cx=1, idle=1, reset=1, meas=1, final=0),       # the frozen circuit

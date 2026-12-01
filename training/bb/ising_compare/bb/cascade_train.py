@@ -42,9 +42,14 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from bb import cascade_data as cdata
-from bb import cascade_net as cnet
-from bb import cascade_optim as copt
+if __package__ == "cascade_decoder":
+    from cascade_decoder import _bb_data as cdata
+    from cascade_decoder import _bb_net as cnet
+    from cascade_decoder import _bb_optim as copt
+else:
+    from bb import cascade_data as cdata
+    from bb import cascade_net as cnet
+    from bb import cascade_optim as copt
 
 ROOT = os.path.expanduser(os.environ.get("CASCADE_ROOT", "~/work"))
 FREE = {"resume", "max_minutes", "workers", "ckpt_minutes", "bench", "bench_warmup", "log_every", "eval_every",
@@ -54,6 +59,8 @@ FREE = {"resume", "max_minutes", "workers", "ckpt_minutes", "bench", "bench_warm
 
 def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--output", help="explicit checkpoint and log directory")
+    ap.add_argument("--reference", help="path to the pinned Relay BB72 0.003 Stim circuit")
     ap.add_argument("--run", required=True, help="run name: $CASCADE_ROOT/ckpt/<run>")
     ap.add_argument("--run-id", type=int, required=True, help="seed namespace of the run's shots (< 1000)")
     ap.add_argument("--code", default="bb72")
@@ -173,7 +180,16 @@ def converge_check(log, rows, k, back, tol, key="ema"):
 
 
 def main():
-    a = parser().parse_args()
+    ap = parser()
+    a = ap.parse_args()
+    if __package__ == "cascade_decoder" and not a.output:
+        ap.error("--output is required for the packaged trainer")
+    if __package__ == "cascade_decoder":
+        if a.code != "bb72" or not a.reference:
+            ap.error("BB72 requires --reference pointing at the pinned Relay circuit")
+        from cascade_decoder.references import read_bb_reference
+        os.environ["CASCADE_BB_REFERENCE"] = os.path.abspath(a.reference)
+        read_bb_reference(os.environ["CASCADE_BB_REFERENCE"])
     world = int(os.environ.get("WORLD_SIZE", 1))
     rank = int(os.environ.get("RANK", 0))
     local = int(os.environ.get("LOCAL_RANK", 0))
@@ -199,14 +215,17 @@ def main():
             raise SystemExit("--converge needs --monitor")
         w_, tol = (float(x) for x in a.converge.split(":"))
         rule = (max(1, round(w_ / E)), tol)              # (multiples back, tolerance)
-    run_dir = os.path.join(ROOT, "ckpt", a.run)
+    run_dir = os.path.abspath(a.output) if a.output else os.path.join(ROOT, "ckpt", a.run)
     last_pt = os.path.join(run_dir, "last.pt")
     if not a.bench and os.path.exists(last_pt) != a.resume:
         raise SystemExit(f"{last_pt} {'exists: use --resume or a new --run' if not a.resume else 'is missing'}")
     if rank == 0:
         os.makedirs(run_dir, exist_ok=True)
 
-    from bb import code as bbcode
+    if __package__ == "cascade_decoder":
+        from cascade_decoder import _bb_layout as bbcode
+    else:
+        from bb import code as bbcode
     layout = bbcode.Layout(a.code)
     cfg = {"code": a.code, "H": a.H, "L": a.L, "res": a.res, "act_ckpt": a.act_ckpt, "resid_bf16": a.resid_bf16,
            "conv_impl": a.conv_impl}

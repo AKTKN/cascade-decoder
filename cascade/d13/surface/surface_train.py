@@ -48,10 +48,16 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from surface import cascade_optim as copt
-from surface import surface_data as sdata
-from surface import surface_layout as sl
-from surface import surface_net as snet
+if __package__ == "cascade_decoder":
+    from cascade_decoder import _surface_optim as copt
+    from cascade_decoder import _surface_data as sdata
+    from cascade_decoder import _surface_layout as sl
+    from cascade_decoder import _surface_net as snet
+else:
+    from surface import cascade_optim as copt
+    from surface import surface_data as sdata
+    from surface import surface_layout as sl
+    from surface import surface_net as snet
 
 ROOT = os.path.expanduser(os.environ.get("CASCADE_ROOT", "~/work"))
 FREE = {"resume", "max_minutes", "workers", "ckpt_minutes", "bench", "bench_warmup", "log_every", "eval_every",
@@ -61,6 +67,7 @@ FREE = {"resume", "max_minutes", "workers", "ckpt_minutes", "bench", "bench_warm
 
 def parser():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--output", help="explicit checkpoint and log directory")
     ap.add_argument("--run", required=True, help="run name: $CASCADE_ROOT/ckpt/<run>")
     ap.add_argument("--run-id", type=int, required=True, help="seed namespace of the run's shots (< 1000)")
     ap.add_argument("--d", type=int, default=13)
@@ -205,7 +212,10 @@ def all_ranks(flags, dev, world):
 
 
 def main():
-    a = parser().parse_args()
+    ap = parser()
+    a = ap.parse_args()
+    if __package__ == "cascade_decoder" and not a.output:
+        ap.error("--output is required for the packaged trainer")
     world = int(os.environ.get("WORLD_SIZE", 1))
     rank = int(os.environ.get("RANK", 0))
     local = int(os.environ.get("LOCAL_RANK", 0))
@@ -238,7 +248,7 @@ def main():
         if fk not in ("nan", "crash"):
             raise SystemExit(f"--fault {a.fault}: nan:S or crash:S")
         fault = (fk, int(fs))
-    run_dir = os.path.join(ROOT, "ckpt", a.run)
+    run_dir = os.path.abspath(a.output) if a.output else os.path.join(ROOT, "ckpt", a.run)
     last_pt = os.path.join(run_dir, "last.pt")
     if not a.bench and os.path.exists(last_pt) != a.resume:
         raise SystemExit(f"{last_pt} {'exists: use --resume or a new --run' if not a.resume else 'is missing'}")

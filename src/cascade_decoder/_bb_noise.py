@@ -1,1 +1,1 @@
-../../../training/bb/ising_compare/bb/cascade/noise.py
+../../training/bb/ising_compare/bb/cascade/noise.py

@@ -30,12 +30,18 @@ import torch.nn.functional as F
 import torch.utils.checkpoint
 from torch import nn
 
-from qnd import bb as qbb
+if __package__ == "cascade_decoder":
+    from cascade_decoder._qnd import bb as qbb
+else:
+    from qnd import bb as qbb
 
-try:                                                    # the Triton kernels (GPU hosts); the PyTorch path otherwise
-    from bb.cascade_triton import GatherMMTriton
-except ImportError:
-    GatherMMTriton = None
+
+def triton_operator():
+    if __package__ == "cascade_decoder":
+        from cascade_decoder._bb_triton import GatherMMTriton
+    else:
+        from bb.cascade_triton import GatherMMTriton
+    return GatherMMTriton.apply
 
 PARAMS = qbb.PARAMS                                    # code -> (l, m, a, b)
 ROUNDS = {"bb72": 6, "bb144": 12}
@@ -226,7 +232,13 @@ class BipartiteConv(nn.Module):
                 self.register_buffer(f"inv_{name}{k}", torch.as_tensor(getattr(geo, "inv_" + name)[k]), persistent=False)
 
     def forward(self, x):                               # (B, N checks, C) -> (B, N checks, C)
-        op = GatherMMTriton.apply if self.impl == "triton" and x.is_cuda and GatherMMTriton is not None else gather_mm
+        op = gather_mm
+        if self.impl == "triton" and x.is_cuda:
+            try:
+                op = triton_operator()
+            except ImportError:
+                if __package__ == "cascade_decoder":
+                    raise
         data = torch.cat([op(x, self.w_c2d[d], getattr(self, f"c2d{d}"), getattr(self, f"inv_c2d{d}"))
                           for d in range(2)], 1)
         return torch.cat([op(data, self.w_d2c[c], getattr(self, f"d2c{c}"), getattr(self, f"inv_d2c{c}"))
@@ -357,7 +369,10 @@ def muon_params(model):
 def build(cfg, layout=None):
     """cfg: {code, H, L, res, act_ckpt} -> CascadeBB on the code's Relay-BP circuit layout (bb.code.Layout)."""
     if layout is None:
-        from bb import code as bbcode
+        if __package__ == "cascade_decoder":
+            from cascade_decoder import _bb_layout as bbcode
+        else:
+            from bb import code as bbcode
         layout = bbcode.Layout(cfg["code"])
     m = CascadeBB(cfg["code"], cfg["H"], cfg["L"], layout.t, layout.typ, layout.site, layout.logicals,
                   res=cfg.get("res", "branch"), act_ckpt=cfg.get("act_ckpt", False),
