@@ -90,6 +90,7 @@ def test_visible_token_isolation_and_frozen_buffers():
     available = torch.isin(decoder.model.gidx, torch.tensor(ids))
     assert torch.all(tokens[:, ~available] == 4)
     torch.testing.assert_close(tokens[:, available], decoder.tokens(det)[:, available])
+    decoder.predict(det, batch_size=2)
     a = decoder.predict(det[:, ids], observation, batch_size=2)
     b = decoder.predict(torch.from_numpy(changed[:, ids]), observation, batch_size=2)
     assert np.ptp(a.logical_logits) > 0
