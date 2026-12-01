@@ -12,3 +12,12 @@ __pycache__/
 /evaluation/ising_eval/
 /runs/
 /training/bb/ising_compare/runs/
+
+# Cascade package and experimental outputs
+*.egg-info/
+build/
+dist/
+runs/
+resources/
+!src/cascade_decoder/resources/
+*.local.yaml

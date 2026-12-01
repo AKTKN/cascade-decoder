@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cascade-decoder"
+version = "0.1.0"
+description = "Cascade surface and bivariate-bicycle inference"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = ["numpy>=1.26,<3", "scipy>=1.11,<2", "stim>=1.16,<2", "torch>=2.8,<3"]
+
+[project.scripts]
+cascade-train-surface = "cascade_decoder._surface_train:main"
+cascade-train-bb = "cascade_decoder._bb_train:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
+
+[tool.setuptools.package-data]
+cascade_decoder = ["resources/*.stim", "resources/*.npz", "resources/MANIFEST.sha256"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
