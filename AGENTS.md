@@ -9,4 +9,5 @@ The open API accepts only visible detector columns and static detector IDs. Hidd
 upstream token 4 on the native grid. Observable order is native Stim order, and positive logits predict one.
 
 Keep CoDecoder attribution and released checkpoint compatibility. Reuse the existing network and training
-sources. Streaming, new objectives, open-window fine-tuning, and cluster sweeps are outside scope.
+sources. The [open-window reproduction](../cascade-postselection-sim/docs/research/open_window_reproduction/00_START_HERE.md)
+extends the model and training primitives in a separate namespace. Streaming, new research objectives and cluster sweeps remain outside scope.
